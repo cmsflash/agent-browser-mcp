@@ -6,7 +6,7 @@
 // Design contract:
 //   * ENFORCED: exactly one tab group per agent thread. Every tool takes a
 //     required threadTitle; the bridge maps that to the thread's own group and
-//     refuses any tab outside it. Agents cannot create, name, list, switch, or
+//     also permits popup windows opened by that workspace. Agents cannot create, name, list, switch, or
 //     close groups — the group is invisible infrastructure.
 //   * Background-only driving; the user's own tabs are never reachable.
 
@@ -19,7 +19,7 @@ const threadProp = {
   threadTitle: {
     type: "string",
     description:
-      "REQUIRED on every call: the title of YOUR agent thread (a short, stable, distinctive label for the task you are working on — e.g. \"Refactor auth flow\"). This is your browser workspace identity: all your tabs live in a private group keyed to it, and you can only ever see and act on tabs in that group. Pass the SAME value on every call for the duration of the thread; changing it strands your tabs and starts a fresh workspace.",
+      "REQUIRED on every call: the title of YOUR agent thread (a short, stable, distinctive label for the task you are working on — e.g. \"Refactor auth flow\"). This is your browser workspace identity: you can access your private tab group and the popup windows it opens. Pass the SAME value on every call for the duration of the thread; changing it strands your tabs and starts a fresh workspace.",
   },
 };
 
@@ -326,9 +326,28 @@ tool(
 
 tool(
   "list_tabs",
-  "List the tabs in your thread's workspace (same as tabs_context_mcp).",
+  "List workspace tabs and their popup windows. Use a popup tabId with ordinary page tools.",
   {},
   { method: "tabs_context" }
+);
+
+tool(
+  "get_dialog",
+  "Inspect a pending JavaScript alert, confirm, prompt or beforeunload dialog. Returns dialog or null. Call before triggering a dialog to start monitoring the tab.",
+  tabIdReq("to inspect"),
+  { required: ["tabId"] }
+);
+
+tool(
+  "handle_dialog",
+  "Answer the exact dialog returned by get_dialog. The interrupted page may resume, so inspect its state before repeating actions.",
+  {
+    ...tabIdReq("with the dialog"),
+    dialogId: { type: "string", description: "The current dialog.id from get_dialog." },
+    accept: { type: "boolean", description: "True for OK or Leave, false for Cancel or Stay." },
+    promptText: { type: "string", description: "Optional text when accepting a prompt." },
+  },
+  { required: ["tabId", "dialogId", "accept"] }
 );
 
 tool(

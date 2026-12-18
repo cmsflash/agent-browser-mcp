@@ -43,7 +43,7 @@ async function doAttach(tabId) {
       throw e;
     }
   }
-  attached.set(tabId, { console: [], network: new Map(), networkOrder: [] });
+  attached.set(tabId, { pending: new Set(), console: [], network: new Map(), networkOrder: [] });
   try {
     await Promise.all([
       cdp(tabId, "Page.enable"),
@@ -98,19 +98,57 @@ export async function ensureAttached(tabId) {
   }
 }
 
+function dialogError(tabId) {
+  return new Error(`JavaScript dialog open on tab ${tabId}. Use get_dialog and handle_dialog. The page may resume afterwards. Check its state before retrying.`);
+}
+
+export function checkDialog(tabId) {
+  if (attached.get(tabId)?.dialog) throw dialogError(tabId);
+}
+
 // Raw CDP command with timeout (sendCommand can hang if the renderer is gone).
 export function cdp(tabId, method, params = {}, { timeoutMs = COMMAND_TIMEOUT_MS } = {}) {
+  const state = attached.get(tabId);
+  const pending = method === "Page.handleJavaScriptDialog" ? null : state?.pending;
+  let timer, interrupt;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`CDP ${method} timed out after ${timeoutMs}ms`)),
-      timeoutMs
-    );
+    interrupt = () => reject(dialogError(tabId));
+    if (pending) checkDialog(tabId);
+    pending?.add(interrupt);
+    timer = setTimeout(() => reject(new Error(`CDP ${method} timed out after ${timeoutMs}ms`)), timeoutMs);
     chrome.debugger.sendCommand({ tabId }, method, params, (result) => {
-      clearTimeout(timer);
       if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
       else resolve(result);
     });
+  }).finally(() => {
+    clearTimeout(timer);
+    pending?.delete(interrupt);
   });
+}
+
+export async function getDialog(tabId) {
+  await ensureAttached(tabId);
+  return { tabId, dialog: attached.get(tabId)?.dialog ?? null };
+}
+
+export async function handleDialog(tabId, { dialogId, accept, promptText }) {
+  const state = attached.get(tabId);
+  const dialog = state?.dialog;
+  if (!dialog || dialog.id !== dialogId || state.answering) {
+    throw new Error("No matching pending dialog. Call get_dialog again.");
+  }
+  if (typeof accept !== "boolean") throw new Error("accept must be a boolean.");
+  if (promptText !== undefined && (!accept || dialog.type !== "prompt" || typeof promptText !== "string")) {
+    throw new Error("promptText requires accepting a prompt.");
+  }
+  state.answering = true;
+  try {
+    await cdp(tabId, "Page.handleJavaScriptDialog", { accept, promptText });
+    if (state.dialog === dialog) delete state.dialog;
+    return { tabId, dialogId, accepted: accept };
+  } finally {
+    state.answering = false;
+  }
 }
 
 export async function withCdp(tabId, fn) {
@@ -142,6 +180,16 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   const ts = Date.now();
 
   switch (method) {
+    case "Page.javascriptDialogOpening":
+      s.dialog = { id: crypto.randomUUID(), type: params.type, message: params.message,
+        url: params.url, defaultPrompt: params.defaultPrompt };
+      // A synchronous alert blocks Runtime.evaluate and input dispatch until
+      // answered. Release the MCP caller so it can issue the answer itself.
+      for (const interrupt of s.pending) interrupt();
+      break;
+    case "Page.javascriptDialogClosed":
+      delete s.dialog;
+      break;
     case "Page.frameNavigated": {
       // Clear the network buffer when the page navigates to a different origin.
       if (!params.frame || params.frame.parentId) break; // main frame only

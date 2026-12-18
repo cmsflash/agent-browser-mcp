@@ -76,8 +76,12 @@ async function call(client, name, args) {
 
 let clientA, clientB;
 try {
-  await sleep(3500); // let Chrome boot and the extension dial in
   clientA = await connect();
+  // The extension cannot connect until the first MCP client starts its hub.
+  for (let i = 0; i < 30; i++) {
+    if ((await call(clientA, "get_status", {})).data.ready) break;
+    await sleep(1000);
+  }
 
   const T1 = "Thread one alpha";
   const T2 = "Thread two beta";

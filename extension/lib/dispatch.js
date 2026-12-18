@@ -37,6 +37,7 @@ async function selfIdentity() {
 async function requireTab(params) {
   if (params.tabId == null) throw new Error("tabId is required — call tabs_context_mcp (or create a tab) first.");
   await tabs.assertTabInGroup(params.tabId, params.groupId);
+  cdp.checkDialog(params.tabId);
   await tabs.getTab(params.tabId); // wakes frozen/discarded tabs
   return params.tabId;
 }
@@ -279,6 +280,10 @@ export async function handle(method, params = {}) {
     // tabs
     case "new_tab": return await tabs.newTab(params);
     case "list_tabs": return await tabs.listTabs(params);
+    case "get_dialog":
+    case "handle_dialog":
+      await tabs.assertTabInGroup(params.tabId, params.groupId);
+      return method === "get_dialog" ? cdp.getDialog(params.tabId) : cdp.handleDialog(params.tabId, params);
     case "close_tab": return await tabs.closeTab(params);
     case "navigate": {
       await requireTab(params);

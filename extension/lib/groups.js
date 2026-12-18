@@ -315,6 +315,53 @@ export async function listGroups() {
   return { groups: out };
 }
 
+// Popup tabs cannot join a Chrome group. Use only Chrome's creation event
+// as proof of origin. Session storage survives worker sleeps, never a browser
+// restart (tab and window IDs can be reused across browser sessions).
+const popupKey = id => "agentPopup:" + id;
+
+async function popupRecord(tab) {
+  if (tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) return null;
+  const key = popupKey(tab.id);
+  const record = (await chrome.storage.session.get(key))[key];
+  return record?.windowId === tab.windowId ? record : null;
+}
+
+export async function ownsPopup(tab, groupId) {
+  return (await popupRecord(tab))?.groupId === groupId;
+}
+
+async function trackPopup({ sourceTabId, tabId }) {
+  const [source, target] = await Promise.all([chrome.tabs.get(sourceTabId), chrome.tabs.get(tabId)]);
+  if (target.incognito || target.groupId !== -1 || source.windowId === target.windowId) return;
+  if ((await chrome.windows.get(target.windowId)).type !== "popup") return;
+  const groupId = await groupForTab(source) ?? (await popupRecord(source))?.groupId;
+  if (!groupId) return;
+  await chrome.storage.session.set({
+    [popupKey(tabId)]: { groupId, windowId: target.windowId, openerTabId: sourceTabId },
+  });
+}
+
+chrome.webNavigation.onCreatedNavigationTarget.addListener(event => {
+  // Either tab can disappear before the event is processed. Fail closed.
+  trackPopup(event).catch(() => {});
+});
+const forgetPopup = id => chrome.storage.session.remove(popupKey(id));
+chrome.tabs.onRemoved.addListener(forgetPopup);
+chrome.tabs.onDetached.addListener(forgetPopup);
+
+export async function popupTabs(groupId) {
+  const records = await chrome.storage.session.get(null);
+  const owned = Object.entries(records).filter(([key, value]) =>
+    key.startsWith("agentPopup:") && value.groupId === groupId);
+  const tabs = await Promise.all(owned.map(async ([key, record]) => {
+    const tab = await chrome.tabs.get(Number(key.split(":")[1])).catch(() => null);
+    if (!tab || tab.windowId !== record.windowId || tab.groupId !== -1) return null;
+    return { ...tabInfo(tab), popup: true, openerTabId: record.openerTabId };
+  }));
+  return tabs.filter(Boolean);
+}
+
 // DELETE a group for real, leaving nothing behind.
 //
 // Chrome 129+ auto-saves every tab group, and chrome.tabGroups exposes no
@@ -337,6 +384,10 @@ export async function deleteGroup(groupId) {
       // 2. then discard the now-loose tabs
       await chrome.tabs.remove(closedTabIds).catch(() => {});
     }
+  }
+  for (const { tabId } of await popupTabs(groupId)) {
+    await chrome.tabs.remove(tabId);
+    closedTabIds.push(tabId);
   }
   // Belt-and-braces. Measured on Chrome 136: removing a window's last tab
   // closes the window, so this should find nothing to do — it exists only in

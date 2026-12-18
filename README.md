@@ -3,11 +3,11 @@
 An MCP bridge for Chrome that works with **Claude
 Cowork**, Claude Code, and any MCP client. It drives your real, logged-in
 Chrome **in the background** — each agent thread is confined to its own
-**private tab group** while you keep using your machine (and Chrome) normally.
+**private tab group** and its popup windows while you keep using your machine (and Chrome) normally.
 
 Isolation is **enforced, not advised**: every tool takes a required
 `threadTitle`, the bridge maps that to exactly one tab group, and an agent can
-neither see nor touch anything outside it — not other threads' tabs, not yours.
+access only that group and its tracked popups.
 
 ```
 Cowork thread A ──stdio MCP──▶ server (HUB, ws://127.0.0.1:47120)◀──WebSocket── Chrome extension
@@ -17,7 +17,7 @@ Cowork thread B ──stdio MCP──▶ server (RELAY ─▶ hub)              
 
 - **`extension/`** — Manifest V3 extension. Owns the `threadTitle → tab group`
   registry (persisted in `chrome.storage.local`) and enforces the boundary:
-  a command may only touch tabs in its own thread's group. Trusted input,
+  a command may only touch its thread's group and tracked popups. Trusted input,
   screenshots, JS, console/network capture via `chrome.debugger` (CDP) — all of
   which work on **background tabs without focusing Chrome**.
 - **`server/`** — stdio MCP server (35 tools). First process binds the port and
@@ -70,7 +70,7 @@ Agent sessions already running keep their older MCP code until their app restart
 | Requirement | How it's met |
 |---|---|
 | One tab group per agent thread | **Enforced.** Every tool requires `threadTitle`; the extension resolves it to that thread's single group (created on first use) and injects it. No tool accepts a group id, so a thread cannot select, create or enumerate another group. |
-| A thread may only touch its own tabs | Every tab-scoped command passes through `assertTabInGroup`, which refuses any tab outside the caller's group — including the user's own tabs. `list_tabs` has no `all:true`. |
+| A thread may only touch its own tabs | Every tab-scoped command passes through `assertTabInGroup`, which permits the caller's group and its verified popup windows. `list_tabs` has no `all:true`. |
 | Cleanup leaves nothing behind | `delete_my_tabs` **ungroups before closing**, which is what actually removes the group; closing alone would leave a Chrome saved group (and sync it to the user's account). Abandoned workspaces are GC'd after 24h without activity. |
 | Identity survives process churn | `threadTitle` is a request parameter, not connection state, so it works whether the host gives each thread its own MCP process or shares one across all of them, and it survives a server restart mid-thread. |
 | Background driving | Agent groups live in a tab group inside the profile's **last-active window** — no window is created or focused — and tabs are created `active:false`, so the user's active tab never changes. Input + screenshots go through CDP, which doesn't need visibility. `bring_to_foreground` is the single explicit exception. |
@@ -78,7 +78,32 @@ Agent sessions already running keep their older MCP code until their app restart
 | Element / JS / coordinate interaction | `click`/`fill`/`form_input`/`drag_and_drop`/`upload_file` by ref or selector; `execute_javascript`; `computer` by coordinates. |
 | All user input primitives | left/right/middle clicks, double/triple clicks, modifier-clicks, mouse move/down/up, pointer & HTML5 drag-and-drop, wheel scrolling, full keyboard incl. chords and hold, typing, file upload. |
 
-## Tools (35)
+## Popup windows and JavaScript dialogs
+
+After a page opens a separate popup, call `list_tabs` with the same
+`threadTitle`. Look for `popup: true` and `openerTabId`. Pass the popup's
+`tabId` to ordinary tools such as `read_page`, `click` and `close_tab`.
+Chrome may focus a site-created window. `delete_my_tabs` closes tracked
+popups even if the opener has gone away.
+
+Call `get_dialog` with `threadTitle` and `tabId` before a dialog-triggering
+action to start monitoring. Call it again to inspect a pending alert,
+confirmation, prompt or beforeunload warning. A null dialog means none
+was observed. To respond, call `handle_dialog` with the same thread and tab,
+`dialogId` from `dialog.id`, and `accept` set to true or false. Include
+`promptText` only when accepting a prompt. An interrupted action can resume
+after the answer. Check the page before repeating it.
+
+Chrome permission bubbles, extension menus and OS dialogs remain outside
+these tools. Use ordinary page tools for HTML modals.
+
+The extension uses `webNavigation.onCreatedNavigationTarget` to associate a
+new popup with its source workspace. Ownership lasts for the browser session
+and ends when the tab closes or moves to another window. Reload the unpacked
+extension after updating its permissions and reconnect the MCP client to
+refresh its tool list.
+
+## Tools
 
 **Every tool below requires `threadTitle`**, except `get_status`,
 `list_connected_browsers` and `reload_extension` (browser-wide utilities that
@@ -99,7 +124,7 @@ a new one, because even an unfocused new window is a user-visible event.
 `file_upload` · `upload_image` · `browser_batch` · `gif_creator` ·
 `read_console_messages` · `read_network_requests` · `resize_window` ·
 `list_connected_browsers` · `select_browser` · `switch_browser` ·
-`shortcuts_list` · `shortcuts_execute`
+`shortcuts_list` · `shortcuts_execute` · `get_dialog` · `handle_dialog`
 
 Workspace and interaction utilities:
 

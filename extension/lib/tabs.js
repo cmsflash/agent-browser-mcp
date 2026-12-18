@@ -2,7 +2,7 @@
 // tabs are created with active:false and windows are never focused.
 // The only exception is the explicit bring_to_foreground tool.
 
-import { resolveGroup, touchGroup, groupForTab, tabInfo, scheduleSnapshots, tabEditRetry } from "./groups.js";
+import { ownsPopup, popupTabs, resolveGroup, touchGroup, groupForTab, tabInfo, scheduleSnapshots, tabEditRetry } from "./groups.js";
 import { detach, wakeTab } from "./cdp.js";
 import { exec } from "./reading.js";
 import { normalizeUrl } from "./url.js";
@@ -14,9 +14,11 @@ import { normalizeUrl } from "./url.js";
 
 export async function tabsContext({ groupId }) {
   const { entry, live } = await resolveGroup(groupId).catch(() => ({ entry: null, live: null }));
+  const popups = await popupTabs(groupId);
+  if (!live && popups.length) return { tabs: popups, name: entry.name };
   if (!live) return { tabs: [], note: "This thread's tab group has no live window; create a tab to get one." };
   const tabs = await chrome.tabs.query({ groupId: live.id });
-  return { windowId: live.windowId, name: entry.name, tabs: tabs.map(tabInfo) };
+  return { windowId: live.windowId, name: entry.name, tabs: tabs.map(tabInfo).concat(popups) };
 }
 
 export async function tabsCreate({ groupId, seedTabId }) {
@@ -113,7 +115,7 @@ export async function assertTabInGroup(tabId, groupId) {
   const t = await chrome.tabs.get(tabId).catch(() => null);
   if (!t) throw new Error(`Tab ${tabId} does not exist (it may have been closed).`);
   const { live } = await resolveGroup(groupId);
-  if (!live || t.groupId !== live.id) {
+  if ((!live || t.groupId !== live.id) && !(await ownsPopup(t, groupId))) {
     throw new Error(`Tab ${tabId} does not belong to this thread's tab group. You can only act on your own tabs; use list_tabs to see them.`);
   }
   return t;
@@ -124,9 +126,10 @@ export async function assertTabInGroup(tabId, groupId) {
 export async function listTabs({ groupId }) {
   if (!groupId) throw new Error("no tab group for this thread yet — create a tab first.");
   const { entry, live } = await resolveGroup(groupId);
-  if (!live) return { status: "closed", tabs: [], savedTabs: entry.tabSnapshot };
+  const popups = await popupTabs(groupId);
+  if (!live) return { status: "closed", tabs: popups, savedTabs: entry.tabSnapshot };
   const tabs = await chrome.tabs.query({ groupId: live.id });
-  return { status: "open", tabs: tabs.map(tabInfo) };
+  return { status: "open", tabs: tabs.map(tabInfo).concat(popups) };
 }
 
 export async function closeTab({ tabId, groupId }) {

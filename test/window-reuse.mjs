@@ -181,7 +181,60 @@ try {
   check("a popup window exists", withPopup.some((w) => w.url.includes("#popup")),
     JSON.stringify(withPopup.map((w) => w.url)));
 
-  await call("delete_my_tabs", T1);
+  const popup = (await call("list_tabs", T1)).json.tabs.find(t => t.popup);
+  check("popup is attributed to the opener", popup?.openerTabId === revived.tabId, JSON.stringify(popup));
+  if (popup) {
+    const target = { ...T1, tabId: popup.tabId };
+    const js = text => call("javascript_tool", { ...target, action: "javascript_exec", text });
+    const page = await call("read_page", target);
+    check("popup content readable", page.text.includes("SECOND_PAGE_MARKER"), page.text.slice(0, 100));
+    await call("new_tab", { ...T2, url: BASE });
+    const other = { ...T2, tabId: popup.tabId };
+    check("popup hidden from other workspace", !(await call("list_tabs", T2)).json.tabs.some(t => t.tabId === popup.tabId));
+    check("other workspace cannot read popup", (await call("read_page", other)).isError);
+    check("no dialog initially", (await call("get_dialog", target)).json.dialog === null);
+    let lastId;
+    for (const [type, expression, accept, result] of [
+      ["alert", "alert('hello')", true, "undefined"],
+      ["confirm", "confirm('hello')", false, "false"],
+      ["prompt", "prompt('hello', 'seed')", true, "reply"],
+    ]) {
+      const start = Date.now();
+      const trigger = await js("window.answer = " + expression);
+      check(type + " unblocks the caller", trigger.text.includes("get_dialog") && Date.now() - start < 5000, trigger.text);
+      const info = await call("get_dialog", target);
+      const dialog = info.json.dialog;
+      check(type + " inspected", dialog?.type === type && dialog.message === "hello", info.text);
+      if (!dialog) break;
+      check("page reads report blocking dialog", (await call("read_page", target)).text.includes("get_dialog"));
+      const response = { dialogId: dialog.id, accept };
+      if (type === "prompt") {
+        check("prompt default visible", dialog.defaultPrompt === "seed");
+        response.promptText = "reply";
+      }
+      check("foreign dialog inspection denied", (await call("get_dialog", other)).isError);
+      check("foreign answer denied", (await call("handle_dialog", { ...other, ...response })).isError);
+      if (lastId) check("stale answer denied", (await call("handle_dialog", { ...target, ...response, dialogId: lastId })).isError);
+      const handled = await call("handle_dialog", { ...target, ...response });
+      check(type + " handled", !handled.isError, handled.text);
+      lastId = dialog.id;
+      const observed = await js("String(window.answer)");
+      check(type + " result returned to page", observed.text.includes(result), observed.text);
+    }
+    await js("window.onbeforeunload = e => { e.preventDefault(); e.returnValue = true; }; 'armed'");
+    await call("click", { ...target, selector: "a" });
+    await sleep(250);
+    const leave = await call("get_dialog", target);
+    check("click opens beforeunload dialog", leave.json.dialog?.type === "beforeunload", leave.text);
+    if (leave.json.dialog) {
+      const stay = await call("handle_dialog", { ...target, dialogId: leave.json.dialog.id, accept: false });
+      check("dismissal keeps the popup on its original page", !stay.isError && (await js("location.hash")).text.includes("#popup"), stay.text);
+    }
+    await js("window.onbeforeunload = null");
+    await call("delete_my_tabs", T2);
+  }
+  // Keep the popup in T1 while closing the normal window. T3 and T4
+  // must never borrow or remove it, even after its opener disappears.
   await closeAllWindows({ except: (t) => t.url.includes("#popup") });
   await sleep(900);
   const onlyPopup = await browserWindows();
@@ -233,6 +286,12 @@ try {
   check("no empty window is left behind by a rebound group's cleanup",
     afterRebind.length === 1 && afterRebind[0].url.includes("#popup"),
     `before ${beforeRebind.length} → after ${JSON.stringify(afterRebind.map((w) => w.url))}`);
+  // Keep the test browser alive to acknowledge closing the last popup.
+  const keeper = await call("new_tab", { ...T2, url: BASE });
+  const cleanupPopup = await call("delete_my_tabs", T1);
+  check("workspace cleanup removes its surviving popup", popup && cleanupPopup.json.closedTabIds?.includes(popup.tabId), cleanupPopup.text);
+  const finalWindows = await browserWindows();
+  check("only the unrelated window remains", finalWindows.length === 1 && finalWindows[0].windowId === keeper.json.windowId, JSON.stringify(finalWindows));
 } catch (e) {
   failed++;
   failures.push("UNCAUGHT: " + (e?.message || e));

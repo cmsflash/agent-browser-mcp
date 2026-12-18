@@ -6,10 +6,10 @@ description: Drive the user's real Chrome in the background via the Chrome Agent
 # Driving Chrome with the Chrome Agent Bridge
 
 You have `mcp__chrome-agent__*` tools that drive the user's real, logged-in
-Chrome **in the background**: nothing you do focuses Chrome, activates the
-user's tabs, or otherwise interrupts them.
+Chrome **in the background**. Ordinary page actions keep the current tab
+in place. Chrome may bring a site-created popup or dialog forward.
 
-Your tabs live in your own tab group **inside the window the user is already
+Your regular tabs live in your own tab group **inside the window the user is already
 using** — no new window is opened. They are never activated, so the user keeps
 looking at their own tab, but your group is visible in their tab strip. Treat
 that window as shared space: don't resize it (see `set_viewport` below) and
@@ -25,7 +25,7 @@ That title *is* your browser identity. The bridge keeps one private tab group
 per threadTitle and creates it for you on first use, so:
 
 - You see **only your own tabs**. The user's tabs and other agents' tabs are
-  invisible and unreachable — acting on a tab outside your workspace is refused.
+  invisible and unreachable. Your workspace also includes popups opened by your tabs.
 - There is nothing to set up: `new_tab {url, threadTitle}` or
   `navigate {url, threadTitle}` just works.
 - Changing your threadTitle mid-task **strands** your tabs and starts an empty
@@ -81,6 +81,25 @@ actually removes it. Abandoned workspaces are also reclaimed after 24h.
   (sequential, stops on first error; every page-acting step needs an explicit
   `tabId`; coordinates refer to the screenshot taken BEFORE the batch).
 
+## Popup windows and JavaScript dialogs
+
+After a page opens a separate popup, call `list_tabs` with the same
+`threadTitle`. Look for `popup: true` and `openerTabId`. Pass the popup's
+`tabId` to ordinary tools such as `read_page`, `click` and `close_tab`.
+Chrome may focus a site-created window. `delete_my_tabs` closes tracked
+popups even if the opener has gone away.
+
+Call `get_dialog` with `threadTitle` and `tabId` before a dialog-triggering
+action to start monitoring. Call it again to inspect a pending alert,
+confirmation, prompt or beforeunload warning. A null dialog means none
+was observed. To respond, call `handle_dialog` with the same thread and tab,
+`dialogId` from `dialog.id`, and `accept` set to true or false. Include
+`promptText` only when accepting a prompt. An interrupted action can resume
+after the answer. Check the page before repeating it.
+
+Chrome permission bubbles, extension menus and OS dialogs remain outside
+these tools. Use ordinary page tools for HTML modals.
+
 ## Debugging pages
 
 `read_console_messages {tabId, pattern}` (always pass a regex pattern),
@@ -111,7 +130,7 @@ Buffering starts when the tab is first attached (any interaction attaches).
 ## Etiquette & exceptions
 
 - Chrome stays in the background — never assume the user sees the page.
-- `bring_to_foreground` is the ONLY interrupting tool. Reserve it for things
+- `bring_to_foreground` explicitly focuses a window. Reserve it for things
   only the user can do (login, CAPTCHA, payment), and say why.
 - The first debugger attach shows an "is debugging this browser" info bar —
   harmless; `--silent-debugger-extension-api` hides it permanently.

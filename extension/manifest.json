@@ -11,6 +11,7 @@
   "permissions": [
     "tabs",
     "tabGroups",
+    "webNavigation",
     "scripting",
     "debugger",
     "storage",
