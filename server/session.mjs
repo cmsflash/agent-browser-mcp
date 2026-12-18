@@ -7,7 +7,7 @@ import { encodeGif } from "./gif.mjs";
 import { namespaceThreadTitle, normalizeRemoteContextId, remoteContextHash } from "./namespace.mjs";
 import { BridgeError, SAFETY_CAPABILITIES, checkCancelled, failureMetadata, normalizeProfileEmail, profileMatches } from "./safety.mjs";
 
-export const VERSION = "1.3.0";
+export const VERSION = "1.4.0";
 const MAX_THREADS = 200;
 const byName = Object.fromEntries(TOOLS.map(tool => [tool.name, tool]));
 const NO_TAB_DEFAULT = new Set(["close_tab"]);

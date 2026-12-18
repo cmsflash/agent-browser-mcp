@@ -156,7 +156,7 @@ try {
   check("status matches the negotiated MCP version", !!status0.serverVersion && status0.serverVersion === client1.getServerVersion()?.version, JSON.stringify(status0.serverVersion));
   const names = (await client1.listTools()).tools.map(tool => tool.name);
   check("dialog tools advertised", names.includes("get_dialog") && names.includes("handle_dialog"));
-  check("extension reports v1.2.0", status0.extensionVersion === "1.2.0", JSON.stringify(status0.extensionVersion));
+  check("extension reports v1.3.0", status0.extensionVersion === "1.3.0", JSON.stringify(status0.extensionVersion));
 
   await sleep(1500);
   const userPagesBefore = await cdpPages();

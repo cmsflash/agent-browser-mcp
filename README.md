@@ -49,21 +49,37 @@ Optional: launch Chrome with `--silent-debugger-extension-api` to hide the
 
 ## Updating
 
+A push to GitHub does not run local scripts. On each machine hosting a
+checkout, start with a clean working tree on main and run
+
 ```bash
-./update.sh           # idempotent; restarts the hub only if it predates the code
+git pull --ff-only
+./update.sh --all-profiles
+./update.sh --check
 ```
 
-Every harness (Claude Code, Codex, OpenCode, DSH) launches the server from this
-checkout by absolute path, so **new** agent sessions always get current code for
-free. Two things do not update themselves:
+Use `./update.sh --profile you@example.com` for one exact profile. With no
+selector the updater requires a single eligible profile. It respects
+`CHROME_AGENT_PROFILE_EMAIL`. Open all intended Chrome profiles first.
+Offline profiles need a later run. The updater installs server dependencies,
+checks the tools on a fresh MCP connection and reloads older extensions
+one at a time. It checks the same device and version after reconnecting.
+Reloading detaches the debugger, so finish active browser actions first.
+Bump the extension manifest version when shipping extension changes.
 
-- **The hub** — one MCP process owns port 47120 for the whole machine and can be
-  days old. `update.sh` restarts it, winning the takeover race against the other
-  relays (which would otherwise inherit the role while still running old code).
-- **The extension** — reload it per profile at `chrome://extensions`, or call the
-  `reload_extension` tool once per profile.
+`--check` skips installation and restarts. Exit 0 means the selected profiles
+and fresh client passed with no older local processes detected. Exit 1 means
+an update or check failed. Exit 2 lists older MCP processes launched from
+this checkout, based on start time and source modification times.
 
-Agent sessions already running keep their older MCP code until their app restarts; server-side safety changes do not retrofit those processes. Upgraded relays can reuse a compatible hub's acknowledged exact-device routing. An unsupported or mismatched selection acknowledgment is refused rather than guessed. Roll out changes to other live owners only with their operator's approval.
+The loopback hub can belong to a running editor. The updater leaves these
+processes running. Reconnect the MCP server in each listed host or restart
+the host when idle. For an installation supervised by mcp-proxy,
+`--restart-relay` also restarts its outdated Chrome Agent child and waits
+for a replacement. This briefly interrupts relay access. Remote clients
+using that relay should refresh their tool list. Confirm that `get_dialog`
+and `handle_dialog` appear in each client. A fresh client cannot inspect
+another application's cached tools.
 
 ## The contract
 

@@ -15,7 +15,7 @@ const step = (n, ok, d = "") => { out.push(`${ok ? "✅" : "❌"} ${n}${d ? " �
 
 try {
   await selectTargetBrowser(call);
-  await requireVersion(call, "1.2.0");
+  await requireVersion(call, "1.3.0");
   await call("delete_my_tabs"); // reset any crashed-run leftover (idempotent)
 
   const st = (await call("get_status")).json;

@@ -17,7 +17,7 @@ const step = (n, ok, d = "") => { out.push(`${ok ? "✅" : "❌"} ${n}${d ? " �
 const a = await connect("reconnect-A");
 const callA = mkCall(a, TH);
 await selectTargetBrowser(callA);
-await requireVersion(callA, "1.2.0");
+await requireVersion(callA, "1.3.0");
 await callA("delete_my_tabs"); // reset any crashed-run leftover (idempotent)
 
 const t1 = (await callA("new_tab", { url: "https://example.com" })).json;

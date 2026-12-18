@@ -18,7 +18,7 @@ const step = (name, ok, detail = "") => {
 try {
   const browser = await selectTargetBrowser(call);
   step("target browser selected", true, browser.email || browser.name);
-  await requireVersion(call, "1.2.0");
+  await requireVersion(call, "1.3.0");
 
   // NO retry loop: the very first status call must succeed on its own.
   const st = await call("get_status");
