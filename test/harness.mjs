@@ -77,7 +77,7 @@ export function launchChrome({ extensionDir, profileDir, args = [] }) {
 }
 
 // Env for spawned MCP servers so they bind the test port, not the real one.
-export const serverEnv = { ...process.env, CHROME_AGENT_PORT: String(TEST_PORT) };
+export const serverEnv = { ...process.env, CHROME_AGENT_AUTO_UPDATE: "0", CHROME_AGENT_PORT: String(TEST_PORT) };
 
 export function cleanup(paths) {
   for (const p of paths) {

@@ -31,6 +31,7 @@ export function toContent(result) {
 export function createToolSession(bridge, {
   profileEmail,
   remoteContextId,
+  onFirstUse,
   downloadsDir = join(homedir(), "Downloads"),
 } = {}) {
   const requiredProfile = normalizeProfileEmail(profileEmail);
@@ -355,6 +356,12 @@ export function createToolSession(bridge, {
           isError: true,
           _meta: { "chrome-agent/error": failureMetadata(error, execution.dispatched) },
         };
+      } finally {
+        // Only the outer MCP invocation counts, never a nested batch step.
+        if (onFirstUse && typeof args?.threadTitle === "string" && args.threadTitle.trim()) {
+          const title = contextId === null ? args.threadTitle : namespaceThreadTitle(contextId, args.threadTitle);
+          onFirstUse(title, execution.pins.get(keyOf(title)));
+        }
       }
     },
   };

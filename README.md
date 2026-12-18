@@ -49,8 +49,24 @@ Optional: launch Chrome with `--silent-debugger-extension-api` to hide the
 
 ## Updating
 
-A push to GitHub does not run local scripts. On each machine hosting a
-checkout, start with a clean working tree on main and run
+After the first tool call with a `threadTitle`, the MCP process checks
+for updates in the background. Repeated calls in that thread do no update
+I/O. New processes start with an empty set of titles. They share a timestamp
+and lock in `~/.cache/chrome-agent/` with all other processes for that local
+account. Even failed fetches count toward the rolling one-hour limit.
+An idle machine waits for the next new thread. No scheduled task is needed.
+
+The checker fetches `origin/main` and fast-forwards a clean `main` checkout.
+Local edits, divergent history and other branches are preserved. After an
+advance it runs `./update.sh --restart-relay` for the first call's pinned
+device or the normal configured/single-profile selection. It skips the
+calling process when restarting supervised relays. Failed installations
+retry on a later eligible check. Set `CHROME_AGENT_AUTO_UPDATE=0` in the
+MCP server environment to disable automatic updates.
+
+To bootstrap an older machine, update every connected profile, or roll out
+immediately, run these commands from a clean checkout on `main` and reconnect
+the MCP clients.
 
 ```bash
 git pull --ff-only

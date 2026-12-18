@@ -277,3 +277,23 @@ test("MCP request cancellation reaches the active bridge wait and advertises hon
   await aborted.promise;
   assert.equal(bridge.calls.length, 1);
 });
+
+test("first use is scoped to the outer MCP thread and never blocks calls", async t => {
+  const { firstUse } = await import("../server/auto-update.mjs");
+  const checks = [];
+  const pending = deferred();
+  const server = createMcpServer(new FakeBridge(), {
+    onFirstUse: firstUse(async ({ deviceId }) => { checks.push(deviceId); await pending.promise; }),
+  });
+  const client = new Client({ name: "test-client", version: "1" });
+  const [left, right] = InMemoryTransport.createLinkedPair();
+  t.after(async () => { pending.resolve(); await client.close(); await server.close(); });
+  await Promise.all([server.connect(left), client.connect(right)]);
+  await client.listTools();
+  await client.callTool({ name: "list_connected_browsers", arguments: {} });
+  assert.deepEqual(checks, []);
+  const select = (threadTitle, deviceId) => client.callTool({ name: "select_browser", arguments: { threadTitle, deviceId } });
+  await select("Alpha", "a");
+  await Promise.all([select(" alpha ", "a"), select("Beta", "b"), select("Beta", "b")]);
+  assert.deepEqual(checks, ["a", "b"]);
+});

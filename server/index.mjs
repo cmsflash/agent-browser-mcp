@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { firstUse } from "./auto-update.mjs";
 import { Bridge, DEFAULT_PORT } from "./bridge.mjs";
 import { TOOLS } from "./tools.mjs";
 import { createToolSession, VERSION } from "./session.mjs";
@@ -31,6 +32,7 @@ export async function main() {
   await bridge.start();
   const server = createMcpServer(bridge, {
     profileEmail, remoteContextId,
+    onFirstUse: process.env.CHROME_AGENT_AUTO_UPDATE === "0" ? undefined : firstUse(),
     ...(process.env.CHROME_AGENT_DOWNLOADS_DIR ? { downloadsDir: process.env.CHROME_AGENT_DOWNLOADS_DIR } : {}),
   });
   await server.connect(new StdioServerTransport());

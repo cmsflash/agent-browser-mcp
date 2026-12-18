@@ -21,6 +21,7 @@ if (flags.profile !== undefined && (!flags.profile.trim() || flags["all-profiles
   throw new Error("Specify one exact email or --all-profiles.");
 }
 const configured = process.env.CHROME_AGENT_PROFILE_EMAIL?.trim().toLowerCase();
+const device = process.env.CHROME_AGENT_UPDATE_DEVICE;
 const email = flags.profile?.trim().toLowerCase() ?? configured;
 if (configured && (flags["all-profiles"] || email !== configured)) {
   throw new Error("This environment restricts updates to CHROME_AGENT_PROFILE_EMAIL.");
@@ -91,7 +92,7 @@ function clients() {
 async function refreshRelay() {
   // Only mcp-proxy supervises and respawns this stdio child. Killing an
   // editor's child can break the current conversation until the app quits.
-  const targets = clients().filter(p => p.started < newest && p.owner === "mcp-proxy");
+  const targets = clients().filter(p => p.started < newest && p.owner === "mcp-proxy" && p.pid !== Number(process.env.CHROME_AGENT_UPDATE_CALLER));
   for (const target of targets) {
     if (!clients().some(p => p.pid === target.pid && p.parent === target.parent && p.started === target.started)) continue;
     console.log(`Restarting supervised Chrome Agent relay child ${target.pid}`);
@@ -108,7 +109,7 @@ async function refreshRelay() {
 }
 
 try {
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [index], env: process.env }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [index], env: { ...process.env, CHROME_AGENT_AUTO_UPDATE: "0" } }));
   const names = new Set((await client.listTools()).tools.map(tool => tool.name));
   for (const tool of ["list_tabs", "get_dialog", "handle_dialog"]) {
     if (!names.has(tool)) throw new Error("Missing MCP tool " + tool);
@@ -116,9 +117,9 @@ try {
   console.log(`Fresh MCP ${client.getServerVersion().version}: popup and dialog tools available`);
   let profiles = [];
   for (let i = 0; i < 20; i++) {
-    profiles = (await inventory()).filter(p => !email || p.email?.toLowerCase() === email);
+    profiles = (await inventory()).filter(p => (!device || p.deviceId === device) && (!email || p.email?.toLowerCase() === email));
     if (profiles.length) {
-      if (!email) {
+      if (!email && !device) {
         // A freshly started hub may still be receiving other profiles.
         await sleep(3500);
         profiles = await inventory();

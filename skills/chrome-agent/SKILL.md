@@ -34,6 +34,20 @@ per threadTitle and creates it for you on first use, so:
 - You cannot create, name, list, or switch groups; the group is infrastructure
   you do not manage.
 
+## Automatic updates
+
+Use the same `threadTitle` throughout your task. The MCP server checks for
+updates in the background on the first titled call per thread. All MCP
+processes under the same local account share a one-hour Git fetch limit.
+Keep working normally. Skip manual version checks and pulls on startup.
+
+A clean checkout on `main` can fast-forward and run `update.sh`. The updater
+uses the first call's pinned Chrome profile when available. An extension
+reload may briefly disconnect it. If an action was interrupted, recheck the
+same profile and page before retrying. Existing clients may need an MCP
+reconnect to discover new tools. For rollout troubleshooting, run
+`./update.sh --check` from the checkout. Preserve local edits.
+
 ## Finishing — always clean up
 
 Call `delete_my_tabs {threadTitle}` when you are done with the browser. It
